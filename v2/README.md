@@ -69,13 +69,39 @@ the hidden dimensions, and the spread of hidden state across boids grows to ~1 â
 2-D field morphs over the 16 steps; the figures show it at the swarm-mean hidden state. At t=0
 it is exact, and already legible: class 0's field *expands* where the hole goes, class 1's
 streamlines converge on a single line. The alone-time move does 4x the picture-plane transport
-of the flocking move at t=0 and about the same by the end â€” and the flocking move is a **rigid
-translation**: 99% of its energy is the swarm-mean displacement at every step, which is what a
-near-uniform attention has to produce. All of the shaping is done alone.
+of the flocking move at t=0 and about the same by the end. In the class-7 trajectory shown
+here, the flocking move is nearly a **rigid translation**: 99% of its energy is the swarm-mean
+displacement at every step, consistent with near-uniform attention. The FFN supplies most
+of the shaping, but the common move changes where that nonlinear field is evaluated next;
+move decomposition alone does not establish attention's causal importance.
 
 ![Alone-time fields per class](figures/ffn_fields_t0.png)
 
 ![Field over time and per-boid move decomposition](figures/ffn_strip_7.png)
+
+## Attention ablation
+
+[The frozen-checkpoint ablation](ABLATION.md) tests both saved models on all 10,000 MNIST
+test images, using identical encoder means and initial states at 64 boids and 16 steps.
+
+| intervention | original MMD | stable MMD |
+|---|---:|---:|
+| full model | 0.11216 | 0.13031 |
+| remove attention | 0.22547 | 0.23020 |
+| uniform attention | 0.12021 | 0.13372 |
+| broadcast mean learned attention move | 0.11555 | 0.13167 |
+| remove FFN | 0.51460 | 0.51706 |
+
+The FFN makes most of the shape; attention primarily provides global feedback that improves
+placement. For the original checkpoint, translating the no-attention output to the full
+model's final centroid reduces MMD from 0.22547 to 0.12763, removing 86% of the excess error.
+This is an oracle diagnostic, since it borrows the full model's position. A neighbor
+perturbation also confirms that the trained dynamics are coupled. Learned selective routing
+adds relatively little over pooling, but dropping the entire attention phase is not neutral.
+
+The report includes all fourteen conditions, paired confidence intervals, a 256-boid
+check, sample figures and reproducible scripts. These tests measure reliance of the existing
+weights; an FFN-only model trained from scratch is a separate experiment.
 
 ## Training
 
