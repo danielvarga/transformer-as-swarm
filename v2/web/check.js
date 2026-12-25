@@ -13,7 +13,13 @@ for (const w of window.SWARM_MODELS) {
   const refs = JSON.parse(fs.readFileSync(path.join(dir, `${w.name}.ref.json`), "utf8"));
   console.log(`== ${w.name}`);
   for (const r of refs) {
-    const traj = sw.run(r.n, r.label, r.style);
+    let traj;
+    if (r.init_xy) { // a model with random births: start from the births PyTorch used
+      const x = sw.initialState(r.n, r.label, r.style);
+      r.init_xy.forEach(([a, b], i) => { x[i * sw.d] = a; x[i * sw.d + 1] = b; });
+      traj = [x.slice()];
+      for (let t = 0; t < sw.steps; t++) traj.push(sw.step(x, r.n).slice());
+    } else traj = sw.run(r.n, r.label, r.style);
     for (const [name, t, ref] of [["step 1", traj[1], r.step1], ["final", traj[sw.steps], r.final]]) {
       let m = 0;
       ref.forEach((row, i) => row.forEach((v, j) => (m = Math.max(m, Math.abs(v - t[i * sw.d + j])))));

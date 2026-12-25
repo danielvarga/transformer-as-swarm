@@ -38,7 +38,7 @@ def sample_grid(swarm, path, device, per_class=8, seed=0):
     gen = torch.Generator().manual_seed(seed)
     num_classes = swarm.codes.shape[0]
     labels = torch.arange(num_classes).repeat_interleave(per_class).to(device)
-    style = torch.randn(num_classes * per_class, swarm.d_style, generator=gen).to(device)
+    style = swarm.sample_style(labels, gen)
     final = swarm(labels, style)[..., :2].cpu().numpy()
     colors = boid_colors(swarm.init_xy)
     fig, axes = plt.subplots(num_classes, per_class, figsize=(1.3 * per_class, 1.3 * num_classes))
@@ -57,11 +57,9 @@ def latent_sweep(swarm, path, device, label, extent=2.0, side=9):
     swarm.eval()
     lin = torch.linspace(-extent, extent, side)
     s2, s1 = torch.meshgrid(lin, lin, indexing="ij")
-    style = torch.zeros(side * side, swarm.d_style)
-    style[:, 0] = s1.reshape(-1)
-    style[:, 1] = -s2.reshape(-1)  # top row = +extent, like an image
-    labels = torch.full((side * side,), label, dtype=torch.long)
-    final = swarm(labels.to(device), style.to(device))[..., :2].cpu().numpy()
+    eps = torch.stack([s1.reshape(-1), -s2.reshape(-1)], dim=1)  # top row = +extent, like an image
+    labels = torch.full((side * side,), label, dtype=torch.long, device=device)
+    final = swarm(labels, swarm.style_from_eps(labels, eps))[..., :2].cpu().numpy()
     colors = boid_colors(swarm.init_xy)
     fig, axes = plt.subplots(side, side, figsize=(1.2 * side, 1.2 * side))
     for i, ax in enumerate(axes.ravel()):
@@ -78,7 +76,7 @@ def trajectory_gif(swarm, path, device, label, style, frames_per_step=3, fps=12)
     """One swarm run, interpolated between timesteps for smooth motion."""
     swarm.eval()
     labels = torch.tensor([label], device=device)
-    style = torch.as_tensor(style, dtype=torch.float32, device=device).view(1, -1)
+    style = swarm.style_from_eps(labels, torch.as_tensor(style, dtype=torch.float32).view(1, -1))
     _, traj = swarm(labels, style, return_traj=True)
     traj = torch.stack([t[0, :, :2] for t in traj]).cpu().numpy()  # (T+1, N, 2)
     colors = boid_colors(swarm.init_xy)

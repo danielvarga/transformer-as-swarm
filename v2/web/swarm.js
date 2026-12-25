@@ -31,6 +31,19 @@
     return xy;
   }
 
+  // Independent uniform points on the disk, from a seeded generator so a flock size always gets the same births.
+  function iidDisk(n, radius, seed = 1) {
+    let a = (seed * 9973 + n) >>> 0;
+    const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const xy = new Float64Array(2 * n);
+    for (let k = 0; k < n; k++) {
+      const r = radius * Math.sqrt(rnd()), th = 2 * Math.PI * rnd();
+      xy[2 * k] = r * Math.cos(th);
+      xy[2 * k + 1] = r * Math.sin(th);
+    }
+    return xy;
+  }
+
   class Swarm {
     constructor(w) {
       this.d = w.d;
@@ -46,13 +59,31 @@
       this.outB = decode(w.out_b);
       this.ffn = w.ffn.map((l) => ({ w: decode(l.w), b: decode(l.b), nin: l.in, nout: l.out }));
       this.maxWidth = Math.max(...this.ffn.map((l) => Math.max(l.nin, l.nout)));
+      // Wide-latent models carry a fitted class prior: style = mean[class] + basis[class] . eps, with the
+      // basis columns ordered by variance, so eps[0], eps[1] are the class's two main handwriting axes.
+      this.initIid = !!w.init_iid; // trained with random births: the flock has to space itself out
+      this.styleDim = w.d_style ?? w.d - 4;
+      this.prior = w.prior ? { mean: decode(w.prior.mean), basis: decode(w.prior.basis) } : null;
+    }
+
+    // The style coordinates every bird starts with, from standard-normal coordinates eps (missing ones are 0).
+    styleVector(label, eps) {
+      const m = this.styleDim, z = new Float64Array(m);
+      if (!this.prior) { for (let j = 0; j < Math.min(m, eps.length); j++) z[j] = eps[j]; return z; }
+      const { mean, basis } = this.prior, off = label * m * m;
+      for (let i = 0; i < m; i++) {
+        let v = mean[label * m + i];
+        for (let j = 0; j < Math.min(m, eps.length); j++) v += basis[off + i * m + j] * eps[j];
+        z[i] = v;
+      }
+      return z;
     }
 
     initialState(n, label, style) {
       const d = this.d;
-      const xy = sunflower(n, this.diskRadius);
+      const xy = this.initIid ? iidDisk(n, this.diskRadius) : sunflower(n, this.diskRadius);
       const x = new Float64Array(n * d);
-      const hidden = [...this.codes[label], ...style];
+      const hidden = [...this.codes[label], ...this.styleVector(label, style)];
       for (let i = 0; i < n; i++) {
         x[i * d] = xy[2 * i];
         x[i * d + 1] = xy[2 * i + 1];
@@ -197,7 +228,7 @@
     }
   }
 
-  const api = { Swarm, sunflower };
+  const api = { Swarm, sunflower, iidDisk };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SwarmModel = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

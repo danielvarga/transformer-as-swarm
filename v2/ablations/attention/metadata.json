@@ -1,0 +1,24 @@
+{
+  "torch": "2.9.0",
+  "numpy": "2.3.0",
+  "python": "3.12.2",
+  "platform": "macOS-14.6.1-arm64-arm-64bit",
+  "args": {
+    "checkpoints": [
+      "/Users/daniel/experiments/transformer-as-swarm/v2/models/final.pt",
+      "/Users/daniel/experiments/transformer-as-swarm/v2/models/stable.pt"
+    ],
+    "out": "v2/ablations/attention",
+    "max_test": 10000,
+    "calibration_size": 2000,
+    "batch_size": 64,
+    "n_boids": null,
+    "threads": 4,
+    "seed": 42,
+    "device": "cpu"
+  },
+  "test_selection": "first max-test MNIST test images in original order",
+  "posterior": "deterministic encoder mean, unchanged within each checkpoint",
+  "confidence_interval": "paired per-image delta mean +/- 1.96 standard errors; describes test-image sampling, not training-seed uncertainty",
+  "script_sha256": "56832d7611e54e6615df1c7f6eb51a894af0a2818d29da7b2a7bbc08e7c0cc69"
+}

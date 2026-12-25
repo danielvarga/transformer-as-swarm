@@ -29,7 +29,7 @@ CMAP = "coolwarm"
 @torch.no_grad()
 def run(swarm, label, style, device):
     labels = torch.tensor([label], device=device)
-    style = torch.tensor([style], dtype=torch.float32, device=device)
+    style = swarm.style_from_eps(labels, torch.tensor([style], dtype=torch.float32))
     _, traj, attns = swarm(labels, style, return_traj=True, return_attn=True)
     pos = torch.stack([t[0, :, :2] for t in traj]).cpu().numpy()  # (T+1, N, 2)
     attn = torch.stack([a[0] for a in attns]).cpu().numpy()  # (T, H, N, N)

@@ -5,6 +5,101 @@ At t=0 the boids sit on a sunflower disk in the picture plane; when the swarm
 settles, their positions form an MNIST digit. See [DESIGN.md](DESIGN.md) for
 the reasoning behind the initial state — it is the whole design question.
 
+## High-fidelity models (branch `hq-model`)
+
+Two new checkpoints, drop-in for the old ones (same `Swarm` interface, same `splat_mmd` test
+metric, same scripts). Everything below the next heading describes the original 6-D model.
+
+| model | births | attention | test MMD (64 boids, 10,000 images) |
+|---|---|---|---:|
+| `models/final.pt` (original, 2-D style) | sunflower | yes | 0.1122 |
+| **`models/hq.pt`** | sunflower | yes | **0.0239** |
+| `models/hq_noattn.pt` (its twin) | sunflower | no | 0.0212 |
+| **`models/hq_iid.pt`** | random | yes | **0.0214** |
+| `models/hq_iid_noattn.pt` (its twin) | random | no | 0.1777 |
+
+![Samples from hq.pt with each boid's trail](figures/hq/trails.png)
+
+**What changed.** The style latent is 50-dimensional instead of 2, so a boid lives in R^54
+(2 picture plane + 2 class code + 50 style); the feed-forward block is 2 x 512; training is 24
+epochs. The rules are unchanged: one weight-shared block, 16 steps, no positional encoding, no
+layer norm, every boid starts with the same prompt and differs only in where it was born.
+
+Three additions, all in `swarm.py` / `train.py`:
+
+- **A fitted class prior.** With 50 style dimensions and a small KL weight the codes of real
+  digits do not fill N(0, I), and they carry class information: N(0, I) samples are the right
+  digit 15% of the time. So after training a Gaussian is fitted per class to the encoder's means
+  (`train.fit_prior`, stored in the checkpoint), and `swarm.sample_style(labels)` draws from it.
+  It is kept in principal-axis form, so the first two coordinates are each class's two main
+  handwriting axes; that is what the style pad of the web app moves along.
+- **A per-boid loss term** (`ink_nll`, `--nll-weight`). The MMD is quadratic in misplaced mass,
+  so a few boids left inside a loop cost almost nothing. The complement asks each boid "is there
+  ink where you are?": the negative log-likelihood of the boids under the ink density. Linear in
+  the number of strays, with a gradient that does not vanish far from the ink. Training only;
+  the test metric is still `splat_mmd` alone.
+- **Births that cover the disk** (`--init-random`). Trained on one fixed sunflower, the model
+  learns where those 64 birthplaces go and nothing in between, and renders as a filled sheet at
+  256 boids. Sliding and turning the sunflower afresh for every training example fixes that.
+
+**How good is 0.024?** Jittering a near-perfect 64-point cloud by 0.35 px gives MMD 0.023, 0.5 px
+gives 0.041, 1 px gives 0.108 (`figures/hq/mmd_calibration.png`). `eval_samples.py` scores the
+samples themselves: a CNN judge trained on real digits assigns 98.0% of `hq.pt`'s prior samples
+to the class that was asked for (98.3% on real test digits), and their within-class feature
+spread is 0.91 of real handwriting's, so they are neither off-class nor one template per digit.
+The weak spots are some 2s and 8s that still come out blobby.
+
+### Is the attention doing anything?
+
+Three different answers, depending on what is asked.
+
+*Does the trained model rely on it?* Yes. In `hq.pt`, replacing the learned attention by uniform
+weights raises the MMD by 552%, broadcasting the mean attention move by 530%, removing attention
+by 591% (the original model: +7%, +3%, +101%). Attention entropy is 46% of uniform's, and each
+boid mostly listens to its near neighbours (`figures/hq/attention_strip_8.png`), where the
+original's attention was a centroid sensor. `attention_report.py` prints these numbers.
+
+*Does the task need it?* No. The same model trained from scratch without attention scores
+0.0212, slightly better than 0.0239. Starving the feed-forward block does not change this: at
+width 64 (12 epochs) it is 0.0380 with attention and 0.0387 without. When every boid is born at
+a known place and carries the whole prompt, each one can work out its destination alone, and
+nothing is left for communication to add. Reliance measured on frozen weights is not need.
+
+*When is it needed?* When boids cannot know where the others are. With births drawn
+independently and uniformly on the disk (`--init-iid`), a field acting on one boid at a time can
+only produce an independent sample of the ink, and that has a floor: 0.153 at 64 boids. Both
+sunflower models sit on it when given random births (0.160 and 0.166), and the no-attention
+model trained for random births stalls just above it (0.178). The same model with attention,
+`hq_iid.pt`, reaches 0.0214: the boids negotiate an even cover of the digit, which no boid can
+do alone. All boids still obey the same rules and the prompt is still broadcast; only the
+birthplaces changed. This is the model in which attention is not optional.
+
+`hq_iid.pt` has a 2 x 256 feed-forward block and was trained for 12 + 14 epochs. Its attention
+moves are as large as its feed-forward moves in the picture plane (ratio 0.98; 0.17 in `hq.pt`),
+and 95% of their energy differs from boid to boid. Take the attention away, or make it uniform,
+and the flock leaves the frame altogether (MMD 1.0, the metric's maximum). The judge assigns
+97.8% of its prior samples to the right class. Its digits are rougher than `hq.pt`'s at 256
+boids, though: the cover is even, not regular the way a deformed sunflower is, and the
+within-class spread is 0.75 of real handwriting's against 0.91.
+
+![Random births, with attention](figures/hq/trails_iid.png)
+
+### Reproducing
+
+```bash
+C="--n-boids 64 --d-style 50 --pin-class --code-radius 2 --beta 0.0003 --ffn-layers 2 --nll-weight 0.05 --fit-prior"
+python train.py --run runs/hq $C --hidden 512 --epochs 24 --init-random                       # hq.pt, ~1.7 h on an M1
+python train.py --run runs/hq_noattn $C --hidden 512 --epochs 24 --init-random --no-attention # its twin
+python train.py --run runs/hq_iid $C --hidden 256 --epochs 12 --init-iid                      # then 14 more with --init
+python eval_samples.py models/hq.pt --grid samples.png --dots   # judge accuracy, spread, sample grid
+python attention_report.py models/hq.pt models/hq_iid.pt        # reliance on attention, selectivity
+python vis_trails.py models/hq.pt                               # samples with trails
+```
+
+`hq.pt` is also in the web app (`web/models/hq.js`, "High fidelity" in the model picker):
+"Sample style" draws all 50 style coordinates from the class prior, the pad moves the first two.
+The guide text and the block diagram there still describe the 6-D model.
+
 ## What a boid is
 
 A point `(x, y, c1, c2, s1, s2)`:

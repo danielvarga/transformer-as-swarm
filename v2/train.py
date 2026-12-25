@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 import torchvision
 
-from swarm import Encoder, Swarm, out_of_frame_penalty, sample_ink, sliced_wasserstein, splat_mmd
+from swarm import Encoder, Swarm, ink_nll, out_of_frame_penalty, sample_ink, sliced_wasserstein, splat_mmd
 
 DATA_ROOT = Path(__file__).resolve().parent.parent / "data"
 
@@ -31,20 +31,49 @@ def build(cfg, device):
         code_radius=cfg.get("code_radius", 1.0),
         pin_class=cfg.get("pin_class", False),
         ffn_layers=cfg.get("ffn_layers", 1),
+        d_extra=cfg.get("d_extra", 0),
+        init_jitter=cfg.get("init_jitter", 0.0),
+        init_random=cfg.get("init_random", False),
+        attention=not cfg.get("no_attention", False),
+        init_iid=cfg.get("init_iid", False),
     ).to(device)
     encoder = Encoder(cfg["d_style"]).to(device)
     return swarm, encoder
 
 
 def save_checkpoint(path, swarm, encoder, cfg, epoch):
-    torch.save({"swarm": swarm.state_dict(), "encoder": encoder.state_dict(), "cfg": cfg, "epoch": epoch}, path)
+    ckpt = {"swarm": swarm.state_dict(), "encoder": encoder.state_dict(), "cfg": cfg, "epoch": epoch}
+    if swarm.prior is not None:
+        ckpt["prior"] = tuple(t.cpu() for t in swarm.prior)
+    torch.save(ckpt, path)
+
+
+@torch.no_grad()
+def fit_prior(swarm, encoder, images, labels, batch_size=1000):
+    """Fit a Gaussian per class to the encoder's posterior means and hand it to the swarm as its style prior.
+
+    With a wide latent and a small KL weight the codes of real digits do not fill N(0, I); they
+    fill a class-dependent ellipsoid inside it. Sampling from that ellipsoid is what generates digits.
+    """
+    encoder.eval()
+    mus = torch.cat([encoder(images[i : i + batch_size])[0] for i in range(0, images.shape[0], batch_size)]).cpu().double()
+    labels = labels.cpu()
+    means, chols = [], []
+    for c in range(swarm.codes.shape[0]):
+        m = mus[labels == c]
+        cov = torch.cov(m.T) + 1e-6 * torch.eye(m.shape[1], dtype=torch.double)
+        means.append(m.mean(0))
+        chols.append(torch.linalg.cholesky(cov))
+    return swarm.set_prior(torch.stack(means).float(), torch.stack(chols).float())
 
 
 def load_checkpoint(path, device):
-    ckpt = torch.load(path, map_location=device)
+    ckpt = torch.load(path, map_location=device, weights_only=False)
     swarm, encoder = build(ckpt["cfg"], device)
     swarm.load_state_dict(ckpt["swarm"])
     encoder.load_state_dict(ckpt["encoder"])
+    if "prior" in ckpt:
+        swarm.set_prior(*ckpt["prior"])
     return swarm, encoder, ckpt["cfg"]
 
 
@@ -96,12 +125,20 @@ def main():
     parser.add_argument("--nhead", type=int, default=2)
     parser.add_argument("--hidden", type=int, default=512)
     parser.add_argument("--ffn-layers", type=int, default=1)
+    parser.add_argument("--d-extra", type=int, default=0, help="scratch coordinates, zero at t=0")
+    parser.add_argument("--init-jitter", type=float, default=0.0, help="training-time noise on the boids' birthplaces")
+    parser.add_argument("--init-random", action="store_true", help="training-time: slide and turn the sunflower afresh for every example")
+    parser.add_argument("--init-iid", action="store_true", help="every boid is born at an independent uniform point of the disk, in training and evaluation")
+    parser.add_argument("--no-attention", action="store_true", help="control: drop the flocking move, every boid moves on its own")
+    parser.add_argument("--fit-prior", action="store_true", help="after each epoch fit the class-conditional style prior and sample from it")
     parser.add_argument("--steps", type=int, default=16)
     parser.add_argument("--step-scale", type=float, default=0.1)
     parser.add_argument("--sigmas", type=float, nargs="+", default=[0.75, 1.5, 3.0])
     parser.add_argument("--mmd-weight", type=float, default=1.0)
     parser.add_argument("--swd-weight", type=float, default=0.0, help="sliced-Wasserstein weight (its scale is ~1/20 of the MMD's)")
     parser.add_argument("--n-proj", type=int, default=64)
+    parser.add_argument("--nll-weight", type=float, default=0.0, help="weight of the boids' negative log-likelihood under the ink density")
+    parser.add_argument("--nll-sigma", type=float, default=1.0, help="kernel width of that ink density, in pixels")
     parser.add_argument("--code-radius", type=float, default=1.0)
     parser.add_argument("--pin-class", action="store_true", help="block never writes to the class-code coordinates")
     parser.add_argument("--beta", type=float, default=0.01, help="final KL weight")
@@ -125,6 +162,10 @@ def main():
         arch = torch.load(args.init, map_location="cpu", weights_only=False)["cfg"]
         for k in ("n_boids", "d_style", "nhead", "hidden", "ffn_layers", "steps", "step_scale", "code_radius", "pin_class"):
             cfg[k] = arch[k]
+        cfg["d_extra"] = arch.get("d_extra", 0)
+        cfg["no_attention"] = arch.get("no_attention", False)
+        cfg["init_iid"] = arch.get("init_iid", False)
+        cfg["init_random"] = arch.get("init_random", False)
 
     torch.manual_seed(args.seed)
     device = torch.device("mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu")
@@ -176,6 +217,8 @@ def main():
                 recon = recon + args.mmd_weight * splat_mmd(xy, img, args.sigmas)
             if args.swd_weight:
                 recon = recon + args.swd_weight * sliced_wasserstein(xy, sample_ink(img, xy.shape[1]), args.n_proj)
+            if args.nll_weight:
+                recon = recon + args.nll_weight * ink_nll(xy, img, args.nll_sigma)
             kl = kl_to_prior(mu, logvar)
             frame = out_of_frame_penalty(xy)
             loss = recon + beta * kl + args.frame_weight * frame
@@ -208,6 +251,8 @@ def main():
         print(f"=== epoch {epoch} done in {time.time() - t0:.0f}s: test recon {test_recon:.4f} test kl {test_kl:.3f}", flush=True)
         hold_stats = evaluate_hold(swarm, encoder, test_img[:500], test_lab[:500], cfg)
         print("    past step 16: " + ", ".join(f"t={h} mmd {m:.4f} in-frame {f:.0%}" for h, (m, f) in hold_stats.items()), flush=True)
+        if args.fit_prior:
+            fit_prior(swarm, encoder, train_img, train_lab)
         save_checkpoint(run / "last.pt", swarm, encoder, cfg, epoch)
         if test_recon < best:
             best = test_recon

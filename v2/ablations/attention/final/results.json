@@ -1,0 +1,668 @@
+{
+  "checkpoint": "/Users/daniel/experiments/transformer-as-swarm/v2/models/final.pt",
+  "sha256": "90119cb7a92ba42de55e208852c20f9a4588705d1da25aa313dbf584ad647b27",
+  "checkpoint_config": {
+    "run": "runs/final",
+    "n_boids": 64,
+    "d_style": 2,
+    "nhead": 2,
+    "hidden": 256,
+    "ffn_layers": 2,
+    "steps": 16,
+    "step_scale": 0.1,
+    "sigmas": [
+      0.75,
+      1.5,
+      3.0
+    ],
+    "mmd_weight": 1.0,
+    "swd_weight": 0.0,
+    "n_proj": 64,
+    "code_radius": 2.0,
+    "pin_class": true,
+    "beta": 0.01,
+    "beta_warmup": 2,
+    "frame_weight": 1.0,
+    "batch_size": 128,
+    "lr": 0.001,
+    "epochs": 20,
+    "max_train": null,
+    "max_test": 2000,
+    "log_every": 234,
+    "seed": 0
+  },
+  "n_boids": 64,
+  "steps": 16,
+  "n_test": 10000,
+  "n_train_calibration": 2000,
+  "checks": {
+    "full_vs_original_max_abs_error": 0.0,
+    "mmd_and_intervention_checks": "passed"
+  },
+  "conditions": {
+    "full": {
+      "description": "Original attention then FFN",
+      "mmd": 0.11215519905090332,
+      "paired_delta_mmd": {
+        "mean": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "relative_mmd_change_pct": 0.0,
+      "mean_endpoint_rms_px": 0.0,
+      "mean_centered_endpoint_rms_px": 0.0,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.09636448323726654,
+        "1": 0.03768434002995491,
+        "2": 0.16210676729679108,
+        "3": 0.1380797028541565,
+        "4": 0.12091907113790512,
+        "5": 0.15468548238277435,
+        "6": 0.10247673839330673,
+        "7": 0.11002516746520996,
+        "8": 0.12159480154514313,
+        "9": 0.0903414711356163
+      },
+      "seconds": 13.10827050008811
+    },
+    "no_attention": {
+      "description": "Skip the entire attention residual, including its output bias",
+      "mmd": 0.22546547651290894,
+      "paired_delta_mmd": {
+        "mean": 0.11331026899032295,
+        "ci95": [
+          0.11180244113164302,
+          0.11481809684900289
+        ]
+      },
+      "relative_mmd_change_pct": 101.02989959716797,
+      "mean_endpoint_rms_px": 1.8429405689239502,
+      "mean_centered_endpoint_rms_px": 0.4806289076805115,
+      "in_frame_fraction": 0.9999531507492065,
+      "per_class_mmd": {
+        "0": 0.2141811102628708,
+        "1": 0.14125142991542816,
+        "2": 0.20305441319942474,
+        "3": 0.17405208945274353,
+        "4": 0.16835305094718933,
+        "5": 0.3107989430427551,
+        "6": 0.26215094327926636,
+        "7": 0.31790870428085327,
+        "8": 0.2863476574420929,
+        "9": 0.19790223240852356
+      },
+      "seconds": 10.868611499899998
+    },
+    "no_ffn": {
+      "description": "Keep attention; skip the entire FFN residual",
+      "mmd": 0.5146028399467468,
+      "paired_delta_mmd": {
+        "mean": 0.40244766514748337,
+        "ci95": [
+          0.4001191422022227,
+          0.404776188092744
+        ]
+      },
+      "relative_mmd_change_pct": 358.8310241699219,
+      "mean_endpoint_rms_px": 4.78776216506958,
+      "mean_centered_endpoint_rms_px": 4.461357116699219,
+      "in_frame_fraction": 0.9943562746047974,
+      "per_class_mmd": {
+        "0": 0.4137069880962372,
+        "1": 0.6629024744033813,
+        "2": 0.4822678565979004,
+        "3": 0.4855846166610718,
+        "4": 0.5274146199226379,
+        "5": 0.5064846277236938,
+        "6": 0.4974474310874939,
+        "7": 0.5493412017822266,
+        "8": 0.4760439693927765,
+        "9": 0.5207244753837585
+      },
+      "seconds": 2.5114468750543892
+    },
+    "uniform": {
+      "description": "Replace learned attention probabilities by 1/N; retain V and output projection",
+      "mmd": 0.1202114000916481,
+      "paired_delta_mmd": {
+        "mean": 0.008056202180171385,
+        "ci95": [
+          0.007765791732336773,
+          0.008346612628005996
+        ]
+      },
+      "relative_mmd_change_pct": 7.18308687210083,
+      "mean_endpoint_rms_px": 0.3827263414859772,
+      "mean_centered_endpoint_rms_px": 0.22859647870063782,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.0989508330821991,
+        "1": 0.03911825269460678,
+        "2": 0.16832087934017181,
+        "3": 0.14155186712741852,
+        "4": 0.1251286268234253,
+        "5": 0.16113349795341492,
+        "6": 0.11106614768505096,
+        "7": 0.14018666744232178,
+        "8": 0.13687463104724884,
+        "9": 0.09279678016901016
+      },
+      "seconds": 11.215896249981597
+    },
+    "mean_message": {
+      "description": "Compute learned attention, then broadcast the swarm-mean residual to every boid",
+      "mmd": 0.11555282026529312,
+      "paired_delta_mmd": {
+        "mean": 0.003397613718826324,
+        "ci95": [
+          0.0032157762587173345,
+          0.003579451178935313
+        ]
+      },
+      "relative_mmd_change_pct": 3.0293941497802734,
+      "mean_endpoint_rms_px": 0.22314880788326263,
+      "mean_centered_endpoint_rms_px": 0.22060737013816833,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.09911570698022842,
+        "1": 0.03778238222002983,
+        "2": 0.16435761749744415,
+        "3": 0.13967809081077576,
+        "4": 0.12483246624469757,
+        "5": 0.15874946117401123,
+        "6": 0.10872508585453033,
+        "7": 0.11722008138895035,
+        "8": 0.1259935051202774,
+        "9": 0.09241950511932373
+      },
+      "seconds": 12.569505084073171
+    },
+    "self_only": {
+      "description": "Each boid reads only its own V; no interaction between boids",
+      "mmd": 0.6368250846862793,
+      "paired_delta_mmd": {
+        "mean": 0.5246698933932931,
+        "ci95": [
+          0.5205524212659377,
+          0.5287873655206484
+        ]
+      },
+      "relative_mmd_change_pct": 467.8070068359375,
+      "mean_endpoint_rms_px": 2.2802340984344482,
+      "mean_centered_endpoint_rms_px": 2.225719451904297,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.941135823726654,
+        "1": 0.3004731833934784,
+        "2": 0.7441781163215637,
+        "3": 0.630043089389801,
+        "4": 0.5786292552947998,
+        "5": 0.6725788712501526,
+        "6": 0.6472720503807068,
+        "7": 0.5240705013275146,
+        "8": 0.6472264528274536,
+        "9": 0.7365524768829346
+      },
+      "seconds": 11.42791329184547
+    },
+    "bias_only": {
+      "description": "Keep only the attention output bias before the FFN; no interaction",
+      "mmd": 0.2261192798614502,
+      "paired_delta_mmd": {
+        "mean": 0.11396410409063101,
+        "ci95": [
+          0.11235812254354449,
+          0.11557008563771753
+        ]
+      },
+      "relative_mmd_change_pct": 101.61283111572266,
+      "mean_endpoint_rms_px": 1.80209219455719,
+      "mean_centered_endpoint_rms_px": 0.4945729076862335,
+      "in_frame_fraction": 0.999985933303833,
+      "per_class_mmd": {
+        "0": 0.17785313725471497,
+        "1": 0.11503840237855911,
+        "2": 0.210433229804039,
+        "3": 0.19891372323036194,
+        "4": 0.19412589073181152,
+        "5": 0.351074755191803,
+        "6": 0.29141750931739807,
+        "7": 0.33252474665641785,
+        "8": 0.26264455914497375,
+        "9": 0.1562327891588211
+      },
+      "seconds": 10.491348875220865
+    },
+    "xy_only": {
+      "description": "Apply the attention residual only to picture-plane coordinates",
+      "mmd": 0.11376962810754776,
+      "paired_delta_mmd": {
+        "mean": 0.00161443323623389,
+        "ci95": [
+          0.0015269908171702499,
+          0.0017018756552975303
+        ]
+      },
+      "relative_mmd_change_pct": 1.4394640922546387,
+      "mean_endpoint_rms_px": 0.17332865297794342,
+      "mean_centered_endpoint_rms_px": 0.16925126314163208,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.09671846032142639,
+        "1": 0.03954342007637024,
+        "2": 0.16178444027900696,
+        "3": 0.13817213475704193,
+        "4": 0.1226840689778328,
+        "5": 0.1587020456790924,
+        "6": 0.10363110154867172,
+        "7": 0.11449135839939117,
+        "8": 0.12378308922052383,
+        "9": 0.09111662954092026
+      },
+      "seconds": 12.38400424993597
+    },
+    "hidden_only": {
+      "description": "Apply the attention residual only to hidden coordinates",
+      "mmd": 0.2237066924571991,
+      "paired_delta_mmd": {
+        "mean": 0.11155147735569626,
+        "ci95": [
+          0.10999232255426251,
+          0.11311063215713
+        ]
+      },
+      "relative_mmd_change_pct": 99.46172332763672,
+      "mean_endpoint_rms_px": 1.8155285120010376,
+      "mean_centered_endpoint_rms_px": 0.4533463418483734,
+      "in_frame_fraction": 0.9999750256538391,
+      "per_class_mmd": {
+        "0": 0.21341939270496368,
+        "1": 0.13057635724544525,
+        "2": 0.19987232983112335,
+        "3": 0.17190895974636078,
+        "4": 0.1650005429983139,
+        "5": 0.2934289872646332,
+        "6": 0.2485109120607376,
+        "7": 0.3493814468383789,
+        "8": 0.28690004348754883,
+        "9": 0.19758965075016022
+      },
+      "seconds": 12.192879083100706
+    },
+    "first_half": {
+      "description": "Apply attention only in the first half of the trained steps",
+      "mmd": 0.16093268990516663,
+      "paired_delta_mmd": {
+        "mean": 0.04877747848667204,
+        "ci95": [
+          0.04789902682929216,
+          0.049655930144051924
+        ]
+      },
+      "relative_mmd_change_pct": 43.491065979003906,
+      "mean_endpoint_rms_px": 1.0504608154296875,
+      "mean_centered_endpoint_rms_px": 0.20913127064704895,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.13750790059566498,
+        "1": 0.07503039389848709,
+        "2": 0.17605485022068024,
+        "3": 0.15306691825389862,
+        "4": 0.13838674128055573,
+        "5": 0.2197331339120865,
+        "6": 0.17374032735824585,
+        "7": 0.2261812686920166,
+        "8": 0.19567914307117462,
+        "9": 0.13050206005573273
+      },
+      "seconds": 11.0762456250377
+    },
+    "last_half": {
+      "description": "Apply attention only in the second half of the trained steps",
+      "mmd": 0.12384162843227386,
+      "paired_delta_mmd": {
+        "mean": 0.011686426940746605,
+        "ci95": [
+          0.01140131037159509,
+          0.011971543509898121
+        ]
+      },
+      "relative_mmd_change_pct": 10.419869422912598,
+      "mean_endpoint_rms_px": 0.6639090180397034,
+      "mean_centered_endpoint_rms_px": 0.2991302013397217,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.11224965006113052,
+        "1": 0.04942638427019119,
+        "2": 0.16702990233898163,
+        "3": 0.14186085760593414,
+        "4": 0.12743328511714935,
+        "5": 0.17102140188217163,
+        "6": 0.11502327024936676,
+        "7": 0.12435293197631836,
+        "8": 0.1369268000125885,
+        "9": 0.10661444067955017
+      },
+      "seconds": 14.188109624898061
+    },
+    "half_strength": {
+      "description": "Multiply the attention residual by 0.5",
+      "mmd": 0.1370498090982437,
+      "paired_delta_mmd": {
+        "mean": 0.024894611667096615,
+        "ci95": [
+          0.024385007403372756,
+          0.025404215930820474
+        ]
+      },
+      "relative_mmd_change_pct": 22.19656753540039,
+      "mean_endpoint_rms_px": 0.8316682577133179,
+      "mean_centered_endpoint_rms_px": 0.22797085344791412,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.1198221817612648,
+        "1": 0.05937547609210014,
+        "2": 0.16984345018863678,
+        "3": 0.14574676752090454,
+        "4": 0.13147684931755066,
+        "5": 0.18970121443271637,
+        "6": 0.1365070641040802,
+        "7": 0.15859845280647278,
+        "8": 0.15891414880752563,
+        "9": 0.11524227261543274
+      },
+      "seconds": 14.05297675007023
+    },
+    "double_strength": {
+      "description": "Multiply the attention residual by 2",
+      "mmd": 0.1703522503376007,
+      "paired_delta_mmd": {
+        "mean": 0.058197048499528316,
+        "ci95": [
+          0.05728767052917799,
+          0.05910642646987864
+        ]
+      },
+      "relative_mmd_change_pct": 51.88975524902344,
+      "mean_endpoint_rms_px": 1.2636820077896118,
+      "mean_centered_endpoint_rms_px": 0.3916749954223633,
+      "in_frame_fraction": 1.0,
+      "per_class_mmd": {
+        "0": 0.1627127230167389,
+        "1": 0.08959486335515976,
+        "2": 0.18095232546329498,
+        "3": 0.15540729463100433,
+        "4": 0.144470676779747,
+        "5": 0.22885029017925262,
+        "6": 0.1696179211139679,
+        "7": 0.21993103623390198,
+        "8": 0.20905452966690063,
+        "9": 0.15903158485889435
+      },
+      "seconds": 13.001802290789783
+    },
+    "class_replay": {
+      "description": "Replay a training-set mean attention residual for each class and timestep; no live interaction",
+      "mmd": 0.128736674785614,
+      "paired_delta_mmd": {
+        "mean": 0.016581467302143573,
+        "ci95": [
+          0.01604796769721793,
+          0.017114966907069217
+        ]
+      },
+      "relative_mmd_change_pct": 14.784407615661621,
+      "mean_endpoint_rms_px": 0.6289556622505188,
+      "mean_centered_endpoint_rms_px": 0.320336252450943,
+      "in_frame_fraction": 0.9999890327453613,
+      "per_class_mmd": {
+        "0": 0.1116756796836853,
+        "1": 0.05562128871679306,
+        "2": 0.18015998601913452,
+        "3": 0.1538017988204956,
+        "4": 0.1367715448141098,
+        "5": 0.1753646433353424,
+        "6": 0.12730614840984344,
+        "7": 0.12131211906671524,
+        "8": 0.1329263299703598,
+        "9": 0.10570478439331055
+      },
+      "seconds": 14.745113583980128
+    }
+  },
+  "coupling_probe": {
+    "full": {
+      "untouched_boids_step1_rms_px": 0.03945498960092664,
+      "untouched_boids_final_rms_px": 0.4236961752176285
+    },
+    "uniform": {
+      "untouched_boids_step1_rms_px": 0.03882689168676734,
+      "untouched_boids_final_rms_px": 0.3572511672973633
+    },
+    "self_only": {
+      "untouched_boids_step1_rms_px": 0.0,
+      "untouched_boids_final_rms_px": 0.0
+    },
+    "no_attention": {
+      "untouched_boids_step1_rms_px": 0.0,
+      "untouched_boids_final_rms_px": 0.0
+    },
+    "class_replay": {
+      "untouched_boids_step1_rms_px": 0.0,
+      "untouched_boids_final_rms_px": 0.0
+    }
+  },
+  "move_diagnostics": [
+    {
+      "step": 0,
+      "xy": {
+        "attention_rms": 0.009305109269917011,
+        "ffn_rms": 0.03881445527076721,
+        "attention_common_energy_fraction": 0.9941838597128105
+      },
+      "style": {
+        "attention_rms": 0.0119930449873209,
+        "ffn_rms": 0.224565327167511,
+        "attention_common_energy_fraction": 0.9956447386352496
+      }
+    },
+    {
+      "step": 1,
+      "xy": {
+        "attention_rms": 0.009417655877768993,
+        "ffn_rms": 0.036023810505867004,
+        "attention_common_energy_fraction": 0.9899698673535159
+      },
+      "style": {
+        "attention_rms": 0.011865301057696342,
+        "ffn_rms": 0.20656128227710724,
+        "attention_common_energy_fraction": 0.9935981457610507
+      }
+    },
+    {
+      "step": 2,
+      "xy": {
+        "attention_rms": 0.009604011662304401,
+        "ffn_rms": 0.033450134098529816,
+        "attention_common_energy_fraction": 0.98443467641811
+      },
+      "style": {
+        "attention_rms": 0.011863880790770054,
+        "ffn_rms": 0.18926489353179932,
+        "attention_common_energy_fraction": 0.9905964218534793
+      }
+    },
+    {
+      "step": 3,
+      "xy": {
+        "attention_rms": 0.009823336265981197,
+        "ffn_rms": 0.03113040141761303,
+        "attention_common_energy_fraction": 0.979778739816458
+      },
+      "style": {
+        "attention_rms": 0.011958092451095581,
+        "ffn_rms": 0.17308761179447174,
+        "attention_common_energy_fraction": 0.9881475886694575
+      }
+    },
+    {
+      "step": 4,
+      "xy": {
+        "attention_rms": 0.01004124991595745,
+        "ffn_rms": 0.029080305248498917,
+        "attention_common_energy_fraction": 0.9769054586041641
+      },
+      "style": {
+        "attention_rms": 0.012109967879951,
+        "ffn_rms": 0.15840379893779755,
+        "attention_common_energy_fraction": 0.9870517387672172
+      }
+    },
+    {
+      "step": 5,
+      "xy": {
+        "attention_rms": 0.010235183872282505,
+        "ffn_rms": 0.027294693514704704,
+        "attention_common_energy_fraction": 0.9757534518588631
+      },
+      "style": {
+        "attention_rms": 0.012286026030778885,
+        "ffn_rms": 0.1454186737537384,
+        "attention_common_energy_fraction": 0.9872730638120653
+      }
+    },
+    {
+      "step": 6,
+      "xy": {
+        "attention_rms": 0.010394732467830181,
+        "ffn_rms": 0.025753777474164963,
+        "attention_common_energy_fraction": 0.9757561796055727
+      },
+      "style": {
+        "attention_rms": 0.012463733553886414,
+        "ffn_rms": 0.13413006067276,
+        "attention_common_energy_fraction": 0.9881439268045837
+      }
+    },
+    {
+      "step": 7,
+      "xy": {
+        "attention_rms": 0.0105186328291893,
+        "ffn_rms": 0.024431802332401276,
+        "attention_common_energy_fraction": 0.9762168371467096
+      },
+      "style": {
+        "attention_rms": 0.01263174694031477,
+        "ffn_rms": 0.12440049648284912,
+        "attention_common_energy_fraction": 0.9887216995973533
+      }
+    },
+    {
+      "step": 8,
+      "xy": {
+        "attention_rms": 0.010610800236463547,
+        "ffn_rms": 0.023303480818867683,
+        "attention_common_energy_fraction": 0.9765361222986035
+      },
+      "style": {
+        "attention_rms": 0.012786641716957092,
+        "ffn_rms": 0.11604283004999161,
+        "attention_common_energy_fraction": 0.9881167843634349
+      }
+    },
+    {
+      "step": 9,
+      "xy": {
+        "attention_rms": 0.010677125304937363,
+        "ffn_rms": 0.02234610728919506,
+        "attention_common_energy_fraction": 0.9763080970476469
+      },
+      "style": {
+        "attention_rms": 0.012929135002195835,
+        "ffn_rms": 0.10887245088815689,
+        "attention_common_energy_fraction": 0.985699974284694
+      }
+    },
+    {
+      "step": 10,
+      "xy": {
+        "attention_rms": 0.010723575949668884,
+        "ffn_rms": 0.02153908461332321,
+        "attention_common_energy_fraction": 0.9753292701800377
+      },
+      "style": {
+        "attention_rms": 0.013061294332146645,
+        "ffn_rms": 0.10273348540067673,
+        "attention_common_energy_fraction": 0.9811817682039243
+      }
+    },
+    {
+      "step": 11,
+      "xy": {
+        "attention_rms": 0.010755307972431183,
+        "ffn_rms": 0.02086307853460312,
+        "attention_common_energy_fraction": 0.9735639491048169
+      },
+      "style": {
+        "attention_rms": 0.013185013085603714,
+        "ffn_rms": 0.09750275313854218,
+        "attention_common_energy_fraction": 0.9745894804917486
+      }
+    },
+    {
+      "step": 12,
+      "xy": {
+        "attention_rms": 0.010776432231068611,
+        "ffn_rms": 0.02029985748231411,
+        "attention_common_energy_fraction": 0.9710912078647743
+      },
+      "style": {
+        "attention_rms": 0.013301506638526917,
+        "ffn_rms": 0.09307844936847687,
+        "attention_common_energy_fraction": 0.9661788395352009
+      }
+    },
+    {
+      "step": 13,
+      "xy": {
+        "attention_rms": 0.010790113359689713,
+        "ffn_rms": 0.019832730293273926,
+        "attention_common_energy_fraction": 0.9680485793181682
+      },
+      "style": {
+        "attention_rms": 0.013411427848041058,
+        "ffn_rms": 0.08936955034732819,
+        "attention_common_energy_fraction": 0.9563206433747206
+      }
+    },
+    {
+      "step": 14,
+      "xy": {
+        "attention_rms": 0.010798797942698002,
+        "ffn_rms": 0.019446970894932747,
+        "attention_common_energy_fraction": 0.9645880709496434
+      },
+      "style": {
+        "attention_rms": 0.013515234924852848,
+        "ffn_rms": 0.08629200607538223,
+        "attention_common_energy_fraction": 0.9454010692929252
+      }
+    },
+    {
+      "step": 15,
+      "xy": {
+        "attention_rms": 0.010804441757500172,
+        "ffn_rms": 0.019129890948534012,
+        "attention_common_energy_fraction": 0.960846837597547
+      },
+      "style": {
+        "attention_rms": 0.01361351739615202,
+        "ffn_rms": 0.08376830071210861,
+        "attention_common_energy_fraction": 0.9337580681103116
+      }
+    }
+  ]
+}

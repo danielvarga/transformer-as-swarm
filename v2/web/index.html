@@ -567,6 +567,8 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
 <script src="fonts/ncm.js"></script>
 <script src="models/original.js"></script>
 <script src="models/stable.js"></script>
+<script src="models/hq_iid.js"></script>
+<script src="models/hq.js"></script>
 <script src="swarm.js"></script>
 <script>
 (function () {
@@ -574,14 +576,14 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
   const built = {};
   const load = (name) => (built[name] ||= new SwarmModel.Swarm(MODELS.find((m) => m.name === name)));
   let model = load(MODELS[MODELS.length - 1].name);
-  const D = model.d;
+  let D = model.d;
   const $ = (id) => document.getElementById(id);
   const f2 = (v) => (v < 0 ? "−" : " ") + Math.abs(v).toFixed(2);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const S = {
     model: MODELS[MODELS.length - 1].name, jitter: 0, jitterSeed: 1, code: [0, 0],
-    label: 7, style: [0.6, -0.4], n: 128, steps: 16, speed: 4,
+    label: 7, style: [0.6, -0.4], extra: [], n: 128, steps: 16, speed: 4,
     dots: "on", shape: "filled", dotSize: 1, color: "origin", palette: "starling", bands: 6, spread: "ring", single: "#3a4cd6", trailLen: 0, labels: "off", trailAlpha: 0.35, ink: "off",
     grid: "on", frame: "on", disk: "on", follow: "on", bg: "theme",
     t: 0, playing: !reduceMotion,
@@ -589,7 +591,7 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
 
   // ---------- remembered settings (kept in this browser only) ----------
   const SAVE_KEY = "murmuration-settings";
-  const SAVED = ["model", "label", "code", "style", "n", "steps", "speed", "jitter", "jitterSeed", "dots", "shape", "dotSize", "color", "palette",
+  const SAVED = ["model", "label", "code", "style", "extra", "n", "steps", "speed", "jitter", "jitterSeed", "dots", "shape", "dotSize", "color", "palette",
     "bands", "spread", "single", "trailLen", "labels", "trailAlpha", "ink", "grid", "frame", "disk", "follow", "bg"];
   const pickSaved = () => Object.fromEntries(SAVED.map((k) => [k, S[k]]));
   let restoredCode = false;
@@ -608,6 +610,11 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
   if (![16, 32, 64, 128, 256].includes(S.steps)) S.steps = 16;
   if (!(S.label >= 0 && S.label <= 9)) S.label = 7;
   model = load(S.model);
+  D = model.d;
+  if (S.style.length !== 2 || !S.style.every(Number.isFinite)) S.style = [0, 0];
+  if (!S.extra.every(Number.isFinite)) S.extra = [];
+  // The pad sets the first two style coordinates; wide-latent models have more, drawn by "Sample style".
+  const fullStyle = () => [...S.style, ...S.extra.slice(0, Math.max(0, model.styleDim - 2))];
   let lastSaved = JSON.stringify(pickSaved()), saving = true;
   const saveSettings = () => {
     if (!saving) return;
@@ -625,7 +632,7 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
   let pending = false;
 
   function newRun() {
-    const x = model.initialState(S.n, S.label, S.style);
+    const x = model.initialState(S.n, S.label, fullStyle());
     for (let i = 0; i < S.n; i++) { x[i * D + 2] = S.code[0]; x[i * D + 3] = S.code[1]; }
     // Start jitter: a fixed noise pattern per swarm size, scaled by the slider, so sliding is smooth.
     const eps = noiseFor(S.n), init = new Float64Array(2 * S.n);
@@ -657,7 +664,7 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
   // Finished runs are kept in memory, so returning to a digit, style or setting is instant.
   const runCache = new Map(); // key -> trajectory (array of states); insertion order = recency
   const CACHE_FLOATS = 16e6;  // about 128 MB of states (a 2048-bird, 256-step run is ~25 MB)
-  const runKey = () => [S.model, S.n, ...S.code.map((v) => v.toFixed(5)), ...S.style.map((v) => v.toFixed(5)), S.jitter.toFixed(4), S.jitter ? S.jitterSeed : 0].join("|");
+  const runKey = () => [S.model, S.n, ...S.code.map((v) => v.toFixed(5)), ...fullStyle().map((v) => v.toFixed(5)), S.jitter.toFixed(4), S.jitter ? S.jitterSeed : 0].join("|");
   function remember(r) {
     const prev = runCache.get(r.key);
     if (prev && prev.length >= r.traj.length) { runCache.delete(r.key); runCache.set(r.key, prev); return; }
@@ -684,7 +691,7 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
 
   // Steps are computed in a Web Worker, so even 2048 birds keep the page smooth; states stream back one step at a time.
   // Without a worker (e.g. the file opened from disk) the steps run here instead, inside a per-frame budget.
-  const MODEL_SCRIPTS = ["swarm.js", "models/original.js", "models/stable.js"];
+  const MODEL_SCRIPTS = ["swarm.js", "models/original.js", "models/stable.js", "models/hq_iid.js", "models/hq.js"];
   let worker = null, jobSeq = 0, activeJob = 0;
   try {
     worker = new Worker("worker.js");
@@ -1335,13 +1342,16 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
     if (S.jitter === 0) { S.jitter = 0.05; jitterIn.value = S.jitter; }
     restart(false); updateLabels();
   });
-  document.getElementById("origin").addEventListener("click", () => setStyle(0, 0));
+  document.getElementById("origin").addEventListener("click", () => { S.extra = []; setStyle(0, 0); });
   document.getElementById("resetAll").addEventListener("click", () => {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
     saving = false;
     location.reload();
   });
-  function sampleStyle() { setStyle(gauss(), gauss()); }
+  function sampleStyle() {
+    S.extra = Array.from({ length: Math.max(0, model.styleDim - 2) }, gauss);
+    setStyle(gauss(), gauss());
+  }
 
   // ---------- controls ----------
   function setLabel(k) { S.label = k; S.code = model.codes[k].slice(); restart(true); updateLabels(); }
@@ -1360,7 +1370,7 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
   const modelSel = document.getElementById("modelSel");
   modelSel.innerHTML = MODELS.map((m) => `<option value="${m.name}" title="${m.note.replace(/"/g, "&quot;")}">${m.title}</option>`).join("");
   modelSel.value = S.model;
-  modelSel.addEventListener("change", () => { S.model = modelSel.value; model = load(S.model); restart(true); updateLabels(); });
+  modelSel.addEventListener("change", () => { S.model = modelSel.value; model = load(S.model); D = model.d; restart(true); updateLabels(); });
   segmented("segN", [[64, "64"], [128, "128"], [256, "256"], [512, "512"], [1024, "1k"], [2048, "2k"]], "n", () => restart(true));
   segmented("segSteps", [[16, "16"], [32, "32"], [64, "64"], [128, "128"], [256, "256"]], "steps", setSteps);
   segmented("segSpeed", [[2, "½×"], [4, "1×"], [10, "2.5×"], [40, "10×"]], "speed");
@@ -1771,7 +1781,7 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
   const sfCache = {};
   const SF = (n) => (sfCache[n + "|" + model.diskRadius] ||= SwarmModel.sunflower(n, model.diskRadius));
   function simulate(n, code, style, steps = 16) {
-    const x = model.initialState(n, 0, style);
+    const x = model.initialState(n, nearestDigit(code[0], code[1]), style);
     for (let i = 0; i < n; i++) { x[i * D + 2] = code[0]; x[i * D + 3] = code[1]; }
     const traj = [x.slice()];
     for (let t = 0; t < steps; t++) traj.push(model.step(x, n).slice());
@@ -1807,11 +1817,11 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
   }
   const guideCache = new Map(); // key -> the figures' data, once complete
   function computeGuide() {
-    const key = [S.model, ...S.code.map((v) => v.toFixed(3)), ...S.style.map((v) => v.toFixed(3))].join("|");
+    const key = [S.model, ...S.code.map((v) => v.toFixed(3)), ...fullStyle().map((v) => v.toFixed(3))].join("|");
     if (key === G.key) return;
     if (guideCache.has(key)) { G.key = key; G.d = guideCache.get(key); G.gen++; drawGuide(); return; }
     G.key = key; G.d = {};
-    const gen = ++G.gen, lab = S.label, nxt = (lab + 1) % 10, code = S.code.slice(), style = S.style.slice();
+    const gen = ++G.gen, lab = S.label, nxt = (lab + 1) % 10, code = S.code.slice(), style = fullStyle();
     const tasks = [
       () => { const tr = simulate(96, code, style); G.d.main = { tr, ins: model.inspect(tr[5], 96, 59) }; return ["step", "repeat"]; },
       ...Array.from({ length: 10 }, (_, k) => () => { (G.d.digits ||= [])[k] = simulate(64, model.codes[k], [0, 0]).pop(); return k === 9 ? ["start", "prompt"] : []; }),

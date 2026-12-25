@@ -14,12 +14,24 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-def sunflower(n, radius=0.9):
-    """Fibonacci-spiral disk: maximally even, canonical, boid i is always at the same spot."""
-    i = torch.arange(n, dtype=torch.float32) + 0.5
+def sunflower(n, radius=0.9, shift=None, turn=None):
+    """Fibonacci-spiral disk: maximally even, canonical, boid i is always at the same spot.
+
+    `shift` in [0, 1) slides every seed along the spiral and `turn` rotates the whole disk; both
+    may be tensors of shape (B, 1), giving a batch of equally even disks that between them cover
+    every point of the disk. The canonical disk is shift 0.5, turn 0.
+    """
+    i = torch.arange(n, dtype=torch.float32, device=None if shift is None else shift.device) + (0.5 if shift is None else shift)
     r = radius * torch.sqrt(i / n)
-    theta = math.pi * (1 + 5**0.5) * i
-    return torch.stack([r * torch.cos(theta), r * torch.sin(theta)], dim=1)
+    theta = math.pi * (1 + 5**0.5) * i + (0.0 if turn is None else turn)
+    return torch.stack([r * torch.cos(theta), r * torch.sin(theta)], dim=-1)
+
+
+def iid_disk(b, n, radius=0.9, device=None, generator=None):
+    """Independent uniform points on the disk. (B, N, 2)"""
+    u = torch.rand(b, n, 2, generator=generator).to(device)
+    r, theta = radius * u[..., 0].sqrt(), 2 * math.pi * u[..., 1]
+    return torch.stack([r * torch.cos(theta), r * torch.sin(theta)], dim=-1)
 
 
 def class_codes(num_classes=10, radius=1.0):
@@ -35,8 +47,9 @@ class Block(nn.Module):
     stands still.
     """
 
-    def __init__(self, d, nhead, hidden, step_scale, ffn_layers=1):
+    def __init__(self, d, nhead, hidden, step_scale, ffn_layers=1, attention=True):
         super().__init__()
+        self.attention = attention  # False: the control with no flocking move at all, every boid on its own
         self.d = d
         self.nhead = nhead
         self.step_scale = step_scale
@@ -54,6 +67,10 @@ class Block(nn.Module):
 
     def forward(self, x, update_mask=None, return_attn=False):
         b, n, d = x.shape
+        if not self.attention:
+            solo = self.step_scale * self.ffn(x)
+            x = x + (solo if update_mask is None else solo * update_mask)
+            return (x, x.new_full((b, self.nhead, n, n), 1.0 / n)) if return_attn else x
         qkv = self.qkv(x).view(b, n, 3, self.nhead, d).permute(2, 0, 3, 1, 4)
         q, k, v = qkv[0], qkv[1], qkv[2]  # each (b, h, n, d)
         if return_attn:
@@ -74,7 +91,7 @@ class Block(nn.Module):
         qkv = self.qkv(x).view(b, n, 3, self.nhead, d).permute(2, 0, 3, 1, 4)
         q, k, v = qkv[0], qkv[1], qkv[2]
         msg = F.scaled_dot_product_attention(q, k, v, scale=1.0).mean(dim=1)
-        flock = self.step_scale * self.out(msg)
+        flock = self.step_scale * self.out(msg) * float(self.attention)
         if update_mask is not None:
             flock = flock * update_mask
         solo = self.step_scale * self.ffn(x + flock)
@@ -102,12 +119,25 @@ class Swarm(nn.Module):
         num_classes=10,
         pin_class=False,
         ffn_layers=1,
+        d_extra=0,
+        init_jitter=0.0,
+        init_random=False,
+        init_iid=False,
+        attention=True,
     ):
         super().__init__()
         self.n_boids = n_boids
         self.d_style = d_style
+        self.d_extra = d_extra  # scratch coordinates, zero at t=0: working memory the prompt does not occupy
+        self.init_jitter = init_jitter  # training only: blur each boid's birthplace, so the flow is learned on the whole disk
+        self.init_random = init_random  # training only: a freshly slid and turned sunflower for every example
+        # Always (not only in training): every boid is born at an independent uniform point of the disk.
+        # No boid can then know from its own birthplace where the others are, so an even cover of the
+        # digit is something the flock has to negotiate; a field acting on boids one at a time cannot.
+        self.init_iid = init_iid
         self.steps = steps
-        self.d = 2 + 2 + d_style
+        self.d = 2 + 2 + d_style + d_extra
+        self.prior = None
         self.disk_radius = disk_radius
         self.register_buffer("init_xy", sunflower(n_boids, disk_radius))
         self.register_buffer("codes", class_codes(num_classes, code_radius))
@@ -117,7 +147,7 @@ class Swarm(nn.Module):
         if pin_class:
             mask[2:4] = 0.0
         self.register_buffer("update_mask", mask, persistent=False)
-        self.block = Block(self.d, nhead, hidden, step_scale, ffn_layers)
+        self.block = Block(self.d, nhead, hidden, step_scale, ffn_layers, attention)
 
     def resize(self, n_boids):
         """Change the swarm size at test time; the dynamics are permutation-equivariant and roughly mean-field."""
@@ -125,9 +155,48 @@ class Swarm(nn.Module):
         self.init_xy = sunflower(n_boids, self.disk_radius).to(self.init_xy.device)
         return self
 
+    def set_prior(self, mean, factor):
+        """Class-conditional Gaussian over the style coordinates, fitted after training (see train.fit_prior).
+
+        `factor` is any (classes, d_style, d_style) square root of the covariances. It is stored as
+        the principal-axis one, columns ordered by variance, so that eps[0] and eps[1] are each
+        class's two main handwriting axes: what a 2-D style pad or sweep should move along.
+        """
+        f = factor.cpu().double()
+        evals, evecs = torch.linalg.eigh(f @ f.transpose(1, 2))
+        basis = (evecs * evals.clamp_min(0).sqrt().unsqueeze(1)).flip(-1)
+        signs = torch.sign(basis.sum(dim=1, keepdim=True))  # a fixed, arbitrary orientation
+        basis = basis * torch.where(signs == 0, torch.ones_like(signs), signs)
+        self.prior = (mean.cpu().float().to(self.init_xy.device), basis.float().to(self.init_xy.device))
+        return self
+
+    def style_from_eps(self, labels, eps):
+        """Standard-normal coordinates (B, <= d_style) -> style vectors; missing coordinates are zero (the class mean)."""
+        eps = eps.to(self.init_xy.device)
+        if eps.shape[-1] < self.d_style:
+            eps = torch.cat([eps, eps.new_zeros(eps.shape[0], self.d_style - eps.shape[-1])], dim=-1)
+        if self.prior is None:
+            return eps
+        mean, basis = self.prior
+        return mean[labels] + torch.einsum("bij,bj->bi", basis[labels], eps)
+
+    def sample_style(self, labels, generator=None, temperature=1.0):
+        """Draw the style part of the prompt: N(0, I) by default, the fitted class prior if there is one."""
+        eps = torch.randn(labels.shape[0], self.d_style, generator=generator) * temperature
+        return self.style_from_eps(labels, eps)
+
     def initial_state(self, labels, style):
         b = labels.shape[0]
         xy = self.init_xy.unsqueeze(0).expand(b, -1, -1)
+        if self.init_iid:
+            xy = iid_disk(b, self.n_boids, self.disk_radius, xy.device)
+        elif self.training and self.init_random:
+            u = torch.rand(b, 2, 1, device=xy.device)
+            xy = sunflower(self.n_boids, self.disk_radius, shift=u[:, 0], turn=2 * math.pi * u[:, 1])
+        if self.training and self.init_jitter:
+            xy = xy + self.init_jitter * torch.randn_like(xy)
+        if self.d_extra:
+            style = torch.cat([style, style.new_zeros(b, self.d_extra)], dim=-1)
         hidden = torch.cat([self.codes[labels], style], dim=-1)
         hidden = hidden.unsqueeze(1).expand(-1, self.n_boids, -1)
         return torch.cat([xy, hidden], dim=-1)
@@ -231,6 +300,22 @@ def splat_mmd(xy, img, sigmas=(0.75, 1.5, 3.0)):
         den = (tgt**2).mean(dim=(-2, -1)).clamp_min(1e-12)
         total = total + (num / den).mean()
     return total / len(sigmas)
+
+
+def ink_nll(xy, img, sigma_px=1.0):
+    """Mean negative log-likelihood of the boids under the digit's ink density (a Gaussian KDE of the pixels).
+
+    The MMD is quadratic in misplaced mass, so a few boids left in an empty region cost almost
+    nothing. This is the other half of the comparison: it asks of every single boid "is there ink
+    where you are?", and charges for each stray in proportion to its squared distance from the ink.
+    On its own it would let the swarm pile onto one stroke; coverage is the MMD's job.
+    """
+    gx, gy = pixel_centers(img.shape[-1], xy.device)
+    s = sigma_px * (2.0 / img.shape[-1])
+    d2 = (xy[..., 0:1] - gx).pow(2).unsqueeze(-2) + (xy[..., 1:2] - gy).pow(2).unsqueeze(-1)  # (B, N, rows, cols)
+    log_ink = ink_measure(img).clamp_min(1e-12).log().unsqueeze(1)  # (B, 1, rows, cols)
+    logp = torch.logsumexp((log_ink - d2 / (2 * s * s)).flatten(-2), dim=-1) - math.log(2 * math.pi * s * s)
+    return -logp.mean()
 
 
 def out_of_frame_penalty(xy, margin=1.0):

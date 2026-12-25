@@ -65,7 +65,7 @@ def class_fields_figure(swarm, style, path, device):
     """The alone-time field at t=0 for every class (exact: all boids share the hidden state then), with the final digit overlaid."""
     n_classes = swarm.codes.shape[0]
     labels = torch.arange(n_classes, device=device)
-    st = torch.tensor([style] * n_classes, dtype=torch.float32, device=device)
+    st = swarm.style_from_eps(torch.arange(n_classes, device=device), torch.tensor([style] * n_classes, dtype=torch.float32))
     final = swarm(labels, st)[..., :2].cpu().numpy()
     fig, axes = plt.subplots(2, 5, figsize=(12.5, 5.4))
     for c, ax in enumerate(axes.ravel()):
@@ -80,7 +80,7 @@ def class_fields_figure(swarm, style, path, device):
 @torch.no_grad()
 def run(swarm, label, style, device):
     labels = torch.tensor([label], device=device)
-    st = torch.tensor([style], dtype=torch.float32, device=device)
+    st = swarm.style_from_eps(torch.tensor([label], device=device), torch.tensor([style], dtype=torch.float32))
     traj, flocks, solos = swarm.decompose(labels, st)
     traj = torch.stack([t[0] for t in traj]).cpu().numpy()  # (T+1, N, 6)
     flocks = torch.stack([f[0, :, :2] for f in flocks]).cpu().numpy()  # (T, N, 2)
