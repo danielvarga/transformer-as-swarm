@@ -45,7 +45,7 @@
   }
 
   class Swarm {
-    constructor(w) {
+    constructor(w, { initIid = !!w.init_iid } = {}) {
       this.d = w.d;
       this.nhead = w.nhead;
       this.steps = w.steps;
@@ -61,7 +61,7 @@
       this.maxWidth = Math.max(...this.ffn.map((l) => Math.max(l.nin, l.nout)));
       // Wide-latent models carry a fitted class prior: style = mean[class] + basis[class] . eps, with the
       // basis columns ordered by variance, so eps[0], eps[1] are the class's two main handwriting axes.
-      this.initIid = !!w.init_iid; // trained with random births: the flock has to space itself out
+      this.initIid = initIid;
       this.styleDim = w.d_style ?? w.d - 4;
       this.prior = w.prior ? { mean: decode(w.prior.mean), basis: decode(w.prior.basis) } : null;
     }

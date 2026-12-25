@@ -127,8 +127,11 @@ def main():
     parser.add_argument("--ffn-layers", type=int, default=1)
     parser.add_argument("--d-extra", type=int, default=0, help="scratch coordinates, zero at t=0")
     parser.add_argument("--init-jitter", type=float, default=0.0, help="training-time noise on the boids' birthplaces")
-    parser.add_argument("--init-random", action="store_true", help="training-time: slide and turn the sunflower afresh for every example")
-    parser.add_argument("--init-iid", action="store_true", help="every boid is born at an independent uniform point of the disk, in training and evaluation")
+    births = parser.add_mutually_exclusive_group()
+    births.add_argument("--init-iid", dest="births", action="store_const", const="iid", help="draw each boid independently and uniformly on the disk (default)")
+    births.add_argument("--init-random", dest="births", action="store_const", const="random_sunflower", help="slide and turn the sunflower afresh for every training example")
+    births.add_argument("--init-sunflower", dest="births", action="store_const", const="sunflower", help="use a fixed sunflower for every example")
+    parser.set_defaults(births="iid")
     parser.add_argument("--no-attention", action="store_true", help="control: drop the flocking move, every boid moves on its own")
     parser.add_argument("--fit-prior", action="store_true", help="after each epoch fit the class-conditional style prior and sample from it")
     parser.add_argument("--steps", type=int, default=16)
@@ -158,14 +161,15 @@ def main():
     parser.add_argument("--still-weight", type=float, default=1.0, help="weight of the per-step movement during the hold, in units of step_scale^2")
     args = parser.parse_args()
     cfg = vars(args)
+    birth_layout = cfg.pop("births")
+    cfg["init_iid"] = birth_layout == "iid"
+    cfg["init_random"] = birth_layout == "random_sunflower"
     if args.init:
         arch = torch.load(args.init, map_location="cpu", weights_only=False)["cfg"]
         for k in ("n_boids", "d_style", "nhead", "hidden", "ffn_layers", "steps", "step_scale", "code_radius", "pin_class"):
             cfg[k] = arch[k]
         cfg["d_extra"] = arch.get("d_extra", 0)
         cfg["no_attention"] = arch.get("no_attention", False)
-        cfg["init_iid"] = arch.get("init_iid", False)
-        cfg["init_random"] = arch.get("init_random", False)
 
     torch.manual_seed(args.seed)
     device = torch.device("mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu")

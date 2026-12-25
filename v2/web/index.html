@@ -574,7 +574,8 @@ button:focus-visible, .xy-pad:focus-visible, input:focus-visible { outline: 2px 
 (function () {
   const MODELS = window.SWARM_MODELS;
   const built = {};
-  const load = (name) => (built[name] ||= new SwarmModel.Swarm(MODELS.find((m) => m.name === name)));
+  // Use a sunflower for display, including checkpoints trained with independent random births.
+  const load = (name) => (built[name] ||= new SwarmModel.Swarm(MODELS.find((m) => m.name === name), { initIid: false }));
   let model = load(MODELS[MODELS.length - 1].name);
   let D = model.d;
   const $ = (id) => document.getElementById(id);

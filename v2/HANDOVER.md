@@ -42,6 +42,9 @@ gain costs. The 16-step random-births checkpoint is the reference for those comp
   coordinates, 50 of them for style. Look for a smaller habitat, and test how few style
   coordinates can preserve handwriting diversity. Scratch coordinates (`--d-extra`) let
   us vary style at fixed habitat size.
+- **Birth layout.** Train with independent uniform births on the disk so the swarm learns
+  to handle different starting positions. For the browser and SVG prints, start every
+  checkpoint on the same sunflower layout with optional jitter for cleaner trails.
 - **Smooth trajectories.** Watch individual boids from birth through the hold, and inspect
   the web app's exported SVG trails at print scale. A legible final frame can hide jumps
   and abrupt reversals on the way there. Smooth paths matter for the prints in their own
@@ -66,7 +69,7 @@ is: without communication the swarm is stuck at the iid-sampling floor of 0.153.
 ## The task
 
 **Problem.** `hq_iid.pt` forms a digit at step 16 and then falls apart when the block keeps
-running. In the web app (`web/`, model "Random births") this is plainly visible at 32+ steps.
+running. Use the "Random-birth training" model in the web app (`web/`) to inspect longer runs.
 Nothing in its training looked past step 16.
 
 **Existing remedy, never applied to this model.** `train.py` already has a hold phase
@@ -77,7 +80,7 @@ After each epoch it prints MMD at t = 32, 64, 128 (`evaluate_hold`). `models/sta
 made this way from `final.pt`:
 
 ```bash
-python train.py --run runs/stable --init models/final.pt --n-boids 64 --pin-class --code-radius 2 \
+python train.py --run runs/stable --init models/final.pt --init-sunflower --n-boids 64 --pin-class --code-radius 2 \
   --beta 0.01 --beta-warmup 0 --lr 3e-4 --epochs 8 --hold-steps 16
 ```
 
@@ -95,8 +98,8 @@ still drifts at t = 64 (0.222) and t = 128 (0.514). A fixed 16-step hold buys ab
      --beta 0.0003 --beta-warmup 0 --nll-weight 0.05 --fit-prior --hold-steps 16
    ```
 
-   `--init` copies the architecture (54-D state, iid births, 2 x 256 feed-forward) from the
-   checkpoint.
+   `--init` copies the architecture (54-D state, 2 x 256 feed-forward) from the checkpoint.
+   Training defaults to iid births, including when fine-tuning.
 3. If, as with `stable.pt`, it only holds for the trained horizon, make the horizon random.
    The owner remembers "a randomized stopping time" as the idea; it is not implemented.
    Suggested form: per batch draw the hold length from a wide distribution (e.g. geometric
@@ -153,6 +156,16 @@ still drifts at t = 64 (0.222) and t = 128 (0.514). A fixed 16-step hold buys ab
 
 Requirements are in `requirements.txt`. MNIST downloads through torchvision on first run.
 `runs/` is gitignored; copy a finished checkpoint to `models/` to keep it.
+
+## VPN preview during training
+
+When a run first produces legible digits, or a later checkpoint changes diversity, settling
+or trail quality enough to compare by eye, add it to the browser's model picker. Keep the
+random-births baseline available alongside it. Export the checkpoint with
+`web/export_weights.py`, add its script to both the page and the worker's `MODEL_SCRIPTS`
+list in `web/index.html`, and run `node web/check.js`. Serve `web/` on the training host's
+VPN address at port 8000. Give the owner the same preview URL and the new picker's label
+so they can inspect the run while training continues.
 
 ## Open items, not part of the task
 

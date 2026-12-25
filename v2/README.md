@@ -205,7 +205,7 @@ Class-conditional VAE. A small conv encoder maps the image to `q(s | image)`; th
 at sampling time the swarm is alone.
 
 ```bash
-python train.py --run runs/final --n-boids 64 --epochs 20 --pin-class --code-radius 2 --ffn-layers 2 --hidden 256
+python train.py --run runs/final --init-sunflower --n-boids 64 --epochs 20 --pin-class --code-radius 2 --ffn-layers 2 --hidden 256
 python vis.py models/final.pt --n-boids 256       # samples.png, sweep_<c>.png, traj_<c>.gif, recon.png
 python vis_attention.py models/final.pt --label 7  # what the attention block does
 python vis_ffn.py models/final.pt --label 7        # what the feed-forward block does
@@ -228,7 +228,9 @@ is purely the B·H·N² attention tensor, so training small and rendering big is
 `web/` is **Murmuration**, the trained flock running in plain JavaScript (live at
 https://danielvarga.github.io/transformer-as-swarm/, with a visual guide at `#guide`). It needs no ML library: pick a model, drag the class
 code (between digits too) and the style latent, jitter the starting disk, scrub through the 16 steps,
-or run past them. `web/export_weights.py` writes a swarm (not the encoder) to `web/models/<name>.js`;
+or run past them. Every model in the browser starts on a sunflower disk with optional jitter.
+New training runs and fine-tunes default to independent uniform births on the disk (`--init-iid`).
+`web/export_weights.py` writes a swarm (not the encoder) to `web/models/<name>.js`;
 `node web/check.js` compares each port against PyTorch
 (max error ~5e-4 after 16 steps, float32 vs float64). Serve it with
 `python3 -m http.server --directory web` and open http://localhost:8000.
