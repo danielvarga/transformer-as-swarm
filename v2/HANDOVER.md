@@ -19,6 +19,34 @@ Owner's principles, which override any numeric target:
 - **Reliance is not need.** A frozen-weight ablation showing that attention matters proves
   nothing; always train the no-attention twin from scratch and compare.
 
+## How to choose between models
+
+These goals compete. Compare candidates on the same classes and seeds, and record what each
+gain costs. The 16-step random-births checkpoint is the reference for those comparisons.
+
+- **Digit quality and diversity.** Look at grids of samples from the fitted prior, with
+  several examples of each requested digit. Can you read them, and do they look like
+  different people's handwriting? Use judge accuracy and within-class spread alongside the
+  grids. Reconstruction MMD alone cannot answer either question.
+- **Settling time.** Aim for a recognizable digit by a fixed round. The current target is
+  16, and 32 is also acceptable. Keep the simulation running after that point. The boids
+  may keep moving or fluctuate between plausible renditions of the digit, as long as
+  the image stays legible and the swarm stays bounded.
+- **Simple boid brains.** Prefer a small shared block, both for speed and because the
+  project aims to show how much a swarm of simple agents can do together. Record the
+  swarm's parameter count separately from the training encoder.
+- **Small habitat and small style latent.** Track these dimensions separately. A 2-D
+  habitat is the ideal because the picture would show the boid's entire state. The
+  current layout already reserves two *additional* coordinates for class, so reaching
+  2-D would require changing how the prompt is represented. The reference uses 54 habitat
+  coordinates, 50 of them for style. Look for a smaller habitat, and test how few style
+  coordinates can preserve handwriting diversity. Scratch coordinates (`--d-extra`) let
+  us vary style at fixed habitat size.
+- **Smooth trajectories.** Watch individual boids from birth through the hold, and inspect
+  the web app's exported SVG trails at print scale. A legible final frame can hide jumps
+  and abrupt reversals on the way there. Smooth paths matter for the prints in their own
+  right. Whether they also predict robustness or generalization is a hypothesis to test.
+
 ## Where things stand
 
 Test MMD (`splat_mmd`, 10,000 test images, 64 boids, 16 steps, lower is better):
@@ -74,13 +102,17 @@ still drifts at t = 64 (0.222) and t = 128 (0.514). A fixed 16-step hold buys ab
    Suggested form: per batch draw the hold length from a wide distribution (e.g. geometric
    or uniform on 0..112), and/or score the MMD at a randomly chosen step of the hold rather
    than only its end. Truncating backprop through long holds is fine if memory demands it.
-4. Use the A100 for what the M1 could not afford: longer training, larger batch, a 512-wide
-   feed-forward block, training at 128 boids (see scale notes below).
+4. Once there is a stable reference, compare narrower blocks and smaller habitats. To
+   isolate style capacity first, compare 2 style + 48 scratch coordinates with the current
+   50 style + 0 scratch at the same 54-D habitat and iid births. Then reduce scratch space
+   with style held fixed. A 512-wide block is an optional capacity comparison. The A100
+   can also support longer training, larger batches and training at 128 boids.
 
 **Done means.**
 
-- MMD at t = 16 stays near 0.021 (do not trade away step-16 quality), and MMD at t = 32, 64
-  and 128 stays close to it instead of blowing up.
+- For the 16-step fine-tune, aim to keep MMD near 0.021 at t = 16 and close to it at
+  t = 32, 64 and 128. For a candidate designed to settle by 32, report the same horizons
+  and judge sustained quality from t = 32 onward.
 - Samples from the fitted prior still look like diverse digits (`eval_samples.py`,
   `vis_trails.py`), at 64 and at 256 boids.
 - The no-attention twin under the same recipe is still far worse. Train it; do not assume.
@@ -124,9 +156,6 @@ Requirements are in `requirements.txt`. MNIST downloads through torchvision on f
 
 ## Open items, not part of the task
 
-- The owner originally pictured a different layout: 2 style coordinates plus about 48
-  scratch coordinates (`--d-style 2 --d-extra 48`) instead of a 50-D style vector. It was
-  never run. Worth one comparison run with iid births.
 - The web guide text and the Inspect block diagram still describe the 6-D model.
 - Nothing on this branch has been pushed to the live site, and should not be without the
   owner's say.
