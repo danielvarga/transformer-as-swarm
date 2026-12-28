@@ -46,6 +46,14 @@ validation numbers and the test numbers above are on different scales.
 **The remaining gap is only partly the prompt sampler.** For the final model, prompts taken from real digits
 scored 16.8 instead of 21.7 (this check drew its own samples, hence not 20.1). Four Gaussians per class would give 18.1. The single Gaussian was kept for simplicity.
 
+## Giving a flying flock a new prompt
+
+The web app's "New prompt: from here" keeps every boid's position and replaces its class code and style. Tested on
+3,000 swarms of 128 boids that had formed one digit for 32 steps and then got another digit and style; share read
+as the new digit 32 steps later (first reader), for `small_tuned`: style reset to the new one 98.7% (the same as
+a fresh start), style shifted by the difference 45%, only the code changed 11%. `hold32` behaves alike (98.5%,
+82%, 11%). So the style coordinates work as memory, and resetting them is enough; this was never trained.
+
 ## How long it holds (validation distance)
 
 | boids | t=16 | t=24 | t=32 | t=64 | t=128 | t=256 | t=512 |
