@@ -251,6 +251,26 @@ class Encoder(nn.Module):
         return out[:, : self.d_style], out[:, self.d_style :]
 
 
+class BigEncoder(nn.Module):
+    """A roomier q(style | image) for long training runs. Scaffolding too: the swarm itself does not grow."""
+
+    def __init__(self, d_style=2, width=64):
+        super().__init__()
+        w = width
+        self.net = nn.Sequential(
+            nn.Conv2d(1, w, 3, padding=1), nn.GroupNorm(8, w), nn.GELU(),
+            nn.Conv2d(w, 2 * w, 3, stride=2, padding=1), nn.GroupNorm(8, 2 * w), nn.GELU(),
+            nn.Conv2d(2 * w, 2 * w, 3, padding=1), nn.GroupNorm(8, 2 * w), nn.GELU(),
+            nn.Conv2d(2 * w, 4 * w, 3, stride=2, padding=1), nn.GroupNorm(8, 4 * w), nn.GELU(),
+            nn.Flatten(), nn.Linear(4 * w * 49, 512), nn.GELU(), nn.Linear(512, 2 * d_style),
+        )
+        self.d_style = d_style
+
+    def forward(self, img):
+        out = self.net(img.unsqueeze(1))
+        return out[:, : self.d_style], out[:, self.d_style :]
+
+
 # --- rendering and loss -----------------------------------------------------------------------
 # Picture plane is [-1, 1]^2; image row 0 is the top (y = +1), column 0 is the left (x = -1).
 

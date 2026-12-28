@@ -2,15 +2,16 @@
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
 
 import torch
 import torchvision
 
-from swarm import Encoder, Swarm, ink_nll, out_of_frame_penalty, sample_ink, sliced_wasserstein, splat_mmd
+from swarm import BigEncoder, Encoder, Swarm, ink_nll, out_of_frame_penalty, sample_ink, sliced_wasserstein, splat_mmd
 
-DATA_ROOT = Path(__file__).resolve().parent.parent / "data"
+DATA_ROOT = Path(os.environ.get("SWARM_DATA_ROOT", Path(__file__).resolve().parent.parent / "data"))
 
 
 def load_mnist(train, device):
@@ -37,7 +38,7 @@ def build(cfg, device):
         attention=not cfg.get("no_attention", False),
         init_iid=cfg.get("init_iid", False),
     ).to(device)
-    encoder = Encoder(cfg["d_style"]).to(device)
+    encoder = (BigEncoder if cfg.get("encoder") == "big" else Encoder)(cfg["d_style"]).to(device)
     return swarm, encoder
 
 
@@ -117,6 +118,40 @@ def evaluate_hold(swarm, encoder, images, labels, cfg, horizons=(32, 64, 128), b
     return {h: (mmd[h] / n, inside[h] / n) for h in horizons}
 
 
+class Pool:
+    """Swarms that have already been running for a while, so that training sees old states without long backprop.
+
+    A slot is refilled with a newborn swarm (one that has just run its first `steps` rounds) once it
+    outlives the current maximum age or has lost too many boids. Ages are bookkeeping for the trainer;
+    the boids never see them.
+    """
+
+    def __init__(self, size):
+        self.size, self.x = size, None
+
+    def refill(self, x, img, age, max_age):
+        x = x.detach()
+        if self.x is None:
+            shape = (self.size,)
+            self.x = x.new_zeros(shape + x.shape[1:])
+            self.img = img.new_zeros(shape + img.shape[1:])
+            self.age = torch.full(shape, 10**9, device=x.device)
+        inside = (self.x[..., :2].abs() <= 1).all(-1).float().mean(-1)
+        dead = (self.age >= max_age) | (inside < 0.5) | ~self.x.isfinite().all(-1).all(-1)
+        slots = dead.nonzero().squeeze(1)[: x.shape[0]]
+        n = len(slots)
+        self.x[slots], self.img[slots], self.age[slots] = x[:n], img[:n], age
+
+    def draw(self, n):
+        alive = (self.age < 10**9).nonzero().squeeze(1)
+        slots = alive[torch.randperm(len(alive), device=alive.device)[:n]]
+        return slots, self.x[slots], self.img[slots]
+
+    def put(self, slots, x, steps):
+        self.x[slots] = x.detach()
+        self.age[slots] += steps
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", default="runs/base")
@@ -159,7 +194,17 @@ def main():
     parser.add_argument("--hold-noise", type=float, default=0.02, help="jitter added to the state before the hold steps, so the digit is attracting")
     parser.add_argument("--hold-weight", type=float, default=1.0, help="weight of the MMD at the end of the hold")
     parser.add_argument("--still-weight", type=float, default=1.0, help="weight of the per-step movement during the hold, in units of step_scale^2")
+    parser.add_argument("--stop-max", type=int, default=0, help="randomized stopping time: also score the digit at a round drawn uniformly from steps+1..stop-max")
+    parser.add_argument("--stop-ramp", type=float, default=0.0, help="epochs over which the latest stopping time grows from steps+8 to stop-max")
+    parser.add_argument("--stop-gate", type=float, default=0.0, help="widen the stopping range only while the late MMD is below this multiple of the MMD at --steps (replaces --stop-ramp)")
+    parser.add_argument("--stop-samples", type=int, default=1, help="score this many random rounds of each continued run instead of one")
+    parser.add_argument("--pool", type=int, default=0, help="with --stop-max: keep this many swarms running across batches and continue those, instead of backpropagating from birth")
+    parser.add_argument("--pool-steps", type=int, default=32, help="longest stretch a pooled swarm is continued for in one batch")
     args = parser.parse_args()
+    if args.stop_max and args.hold_steps:
+        parser.error("--stop-max replaces --hold-steps")
+    if args.pool and not args.stop_max:
+        parser.error("--pool needs --stop-max")
     cfg = vars(args)
     birth_layout = cfg.pop("births")
     cfg["init_iid"] = birth_layout == "iid"
@@ -201,7 +246,9 @@ def main():
     from vis import sample_grid
 
     best = float("inf")
-    step = 0
+    step = skipped = 0
+    pool = Pool(args.pool) if args.pool else None
+    latest, early_avg, late_avg = cfg["steps"] + 8, None, None
     for epoch in range(args.epochs):
         swarm.train()
         encoder.train()
@@ -238,28 +285,71 @@ def main():
                 hold = splat_mmd(h[..., :2], img, args.sigmas)
                 loss = loss + args.hold_weight * hold + args.still_weight * still + args.frame_weight * out_of_frame_penalty(h[..., :2])
 
+            elif args.stop_max:
+                # The block is the same in every round and cannot know when it will be stopped, so the
+                # digit has to be there at every round. No stillness term: boids may keep moving.
+                first = cfg["steps"]
+                if not args.stop_gate:
+                    ramp = min(1.0, (epoch + i / steps_per_epoch) / max(args.stop_ramp, 1e-9))
+                    latest = round(first + 8 + ramp * (args.stop_max - first - 8))
+                if pool:
+                    pool.refill(x, img, first, latest)
+                    slots, h, target = pool.draw(img.shape[0])
+                    n_more = int(torch.randint(1, args.pool_steps + 1, ()))
+                else:
+                    h, target = x, img
+                    n_more = int(torch.randint(1, latest - first + 1, ()))
+                h = h + args.hold_noise * torch.randn_like(h) * swarm.update_mask
+                scored = {n_more} | set((torch.randperm(n_more)[: args.stop_samples - 1] + 1).tolist())
+                late = 0.0
+                for t in range(1, n_more + 1):
+                    h = swarm.block(h, swarm.update_mask)
+                    if t in scored:
+                        hold = splat_mmd(h[..., :2], target, args.sigmas)
+                        late = late + hold + args.frame_weight * out_of_frame_penalty(h[..., :2])
+                        if args.nll_weight:
+                            late = late + args.nll_weight * ink_nll(h[..., :2], target, args.nll_sigma)
+                if pool:
+                    pool.put(slots, h, n_more)
+                loss = loss + args.hold_weight * late / len(scored)
+                if args.stop_gate:
+                    early = splat_mmd(xy.detach(), img, args.sigmas).item()
+                    early_avg = early if early_avg is None else 0.95 * early_avg + 0.05 * early
+                    if n_more > (latest - first) / 2 and hold.isfinite():  # judge readiness on the older half of the range
+                        late_avg = hold.item() if late_avg is None else 0.9 * late_avg + 0.1 * hold.item()
+                    if step % 10 == 9 and late_avg is not None and late_avg < args.stop_gate * early_avg:
+                        latest = min(args.stop_max, latest + 1)
+
             opt.zero_grad(set_to_none=True)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(params, 1.0)
-            opt.step()
+            norm = torch.nn.utils.clip_grad_norm_(params, 1.0)
+            if norm.isfinite():
+                opt.step()
+            else:
+                skipped += 1  # a long rollout blew up; one such step would turn every weight into NaN
             sched.step()
             step += 1
             if step % args.log_every == 0:
                 print(
                     f"epoch {epoch} step {i}/{steps_per_epoch} recon {recon.item():.4f} kl {kl.item():.3f} "
-                    f"frame {frame.item():.5f} hold {hold.item():.4f} still {still.item():.5f} beta {beta:.4f} lr {sched.get_last_lr()[0]:.2e} "
+                    f"frame {frame.item():.5f} hold {hold.item():.4f} still {still.item():.5f} {f'latest stop {latest} ' if args.stop_max else ''}beta {beta:.4f} lr {sched.get_last_lr()[0]:.2e} "
                     f"{(time.time() - t0) / (i + 1):.3f}s/it",
                     flush=True,
                 )
         test_recon, test_kl = evaluate(swarm, encoder, test_img, test_lab, cfg)
         print(f"=== epoch {epoch} done in {time.time() - t0:.0f}s: test recon {test_recon:.4f} test kl {test_kl:.3f}", flush=True)
-        hold_stats = evaluate_hold(swarm, encoder, test_img[:500], test_lab[:500], cfg)
-        print("    past step 16: " + ", ".join(f"t={h} mmd {m:.4f} in-frame {f:.0%}" for h, (m, f) in hold_stats.items()), flush=True)
+        horizons = (32, 64, 128, 512) if args.stop_max else (32, 64, 128)
+        horizons = tuple(h for h in horizons if h > cfg["steps"])
+        hold_stats = evaluate_hold(swarm, encoder, test_img[:500], test_lab[:500], cfg, horizons)
+        print(f"    past step {cfg['steps']}: " + ", ".join(f"t={h} mmd {m:.4f} in-frame {f:.0%}" for h, (m, f) in hold_stats.items()) + (f", skipped {skipped}" if skipped else ""), flush=True)
         if args.fit_prior:
             fit_prior(swarm, encoder, train_img, train_lab)
         save_checkpoint(run / "last.pt", swarm, encoder, cfg, epoch)
-        if test_recon < best:
-            best = test_recon
+        # With a randomized stop the best checkpoint is the one that is good over the whole trained range.
+        scores = [test_recon] + [m for h, (m, _) in hold_stats.items() if h <= args.stop_max]
+        score = sum(scores) / len(scores)
+        if score < best:
+            best = score
             save_checkpoint(run / "best.pt", swarm, encoder, cfg, epoch)
         sample_grid(swarm, run / f"samples_epoch{epoch:02d}.png", device)
 
